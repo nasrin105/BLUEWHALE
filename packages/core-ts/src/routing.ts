@@ -1,21 +1,10 @@
-import { parse } from "./address/parse";
+import { encodeAccountId } from "./strkey/index";
+import { decodeStrKey } from "./strkey/decode";
 import { BluewhaleError, BluewhaleErrorCode } from "./errors";
 
-export interface DepositDestination {
-  address: string;
-  baseG?: string;
-  muxedId?: bigint;
-  memo?: string;
-  memoType?: "text" | "id" | "hash" | "return";
-  route?: DepositRoute[];
-}
+import type { DepositDestination } from "./types";
 
-export interface DepositRoute {
-  anchorId: string;
-  memo?: string;
-  memoType?: "text" | "id" | "hash" | "return";
-  route?: DepositRoute[];
-}
+export type { DepositDestination, DepositRoute } from "./types";
 
 export interface ParseConfig {
   /**
@@ -48,15 +37,16 @@ export function parseDepositDestination(
 }
 
 function parseRaw(input: string): DepositDestination {
-  const trimmed = input.trim();
-  try {
-    const result = parse(trimmed);
-    if (result.kind === "G") return { address: result.address };
-    if (result.kind === "M") {
-      return { address: result.address, baseG: result.baseG, muxedId: result.muxedId };
-    }
-  } catch {
-    // Do not expose the supplied destination in an error.
+  const result = decodeStrKey(input.trim(), { allowLowercase: true });
+  if (result.ok && result.kind === "G") return { address: result.address };
+  if (result.ok && result.kind === "M") {
+    const { payload } = result;
+    const id = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+    return {
+      address: result.address,
+      baseG: encodeAccountId(payload.subarray(0, 32)),
+      muxedId: id.getBigUint64(32),
+    };
   }
   throw new BluewhaleError(BluewhaleErrorCode.InvalidChecksum, "Invalid deposit destination");
 }
